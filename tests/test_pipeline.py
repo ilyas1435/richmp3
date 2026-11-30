@@ -52,7 +52,7 @@ class FakeDownloader:
             }
             for track in playlist.tracks
         ]
-        yield playlist.title, playlist.uploader, iter(entries), len(entries)
+        yield playlist.title, playlist.uploader, iter(entries), len(entries), True
 
     @staticmethod
     def track_from_entry(entry, index):
@@ -138,7 +138,7 @@ class PipelineTests(unittest.TestCase):
         with zipfile.ZipFile(playlist.zip_path) as archive:
             self.assertEqual(len(archive.namelist()), 3)
 
-        layout = make_layout(self.settings, playlist.title)
+        layout = make_layout(self.settings, playlist.title, is_playlist=True)
         self.assertFalse(layout.temp_dir.exists())
         self.assertFalse(playlist.folder_removed)
         self.assertTrue(self.context.finished)
@@ -162,7 +162,7 @@ class PipelineTests(unittest.TestCase):
         self.assertTrue(playlist.zip_path.is_file())
         with zipfile.ZipFile(playlist.zip_path) as archive:
             self.assertEqual(len(archive.namelist()), 3)
-        layout = make_layout(self.pipeline.settings, playlist.title)
+        layout = make_layout(self.pipeline.settings, playlist.title, is_playlist=True)
         self.assertFalse(layout.temp_dir.exists())
 
     def test_one_failure_does_not_stop_the_playlist(self) -> None:
@@ -245,7 +245,7 @@ class PipelineTests(unittest.TestCase):
                     release_metadata.wait(10)
                     yield {"webpage_url": "fake://2", "title": "Second", "duration": 1.0}
 
-                yield "Lazy playlist", None, entries(), 2
+                yield "Lazy playlist", None, entries(), 2, True
 
             def download(self, track, temp_dir, on_progress=None, cancel_event=None):
                 result = super().download(track, temp_dir, on_progress, cancel_event)
@@ -284,9 +284,47 @@ class PipelineTests(unittest.TestCase):
         self.assertTrue(self.context.cancelled)
         playlist = self.context.playlists[0]
         self.assertIs(playlist.stage, Stage.CANCELLED)
+        self.assertIsNotNone(playlist.zip_path)
+        assert playlist.zip_path is not None
         self.assertFalse(playlist.zip_path.exists())
-        layout = make_layout(self.settings, playlist.title)
+        layout = make_layout(self.settings, playlist.title, is_playlist=True)
         self.assertFalse(layout.temp_dir.exists())
+
+    def test_single_video_is_saved_directly_in_output_folder(self) -> None:
+        class SingleDownloader(FakeDownloader):
+            @contextmanager
+            def open_playlist(self, url: str):
+                entry = {
+                    "webpage_url": "fake://single",
+                    "title": "Standalone video",
+                    "duration": 3.0,
+                }
+                yield "Standalone video", None, iter([entry]), 1, False
+
+        self.pipeline.settings = self.settings.with_overrides(
+            zip_output=False, keep_folder=False
+        )
+        self._install(SingleDownloader())
+        self.pipeline.run(["fake://single"])
+
+        playlist = self.context.playlists[0]
+        self.assertFalse(playlist.is_playlist)
+        self.assertIsNone(playlist.zip_path)
+        self.assertEqual(
+            playlist.directory,
+            self.root / "out",
+        )
+        self.assertTrue((self.root / "out" / "Standalone video.mp3").is_file())
+        self.assertFalse((self.root / "out" / "Standalone video").exists())
+
+    def test_zip_is_off_by_default(self) -> None:
+        self.pipeline.settings = self.settings.with_overrides(zip_output=False)
+        self._install(FakeDownloader())
+        self.pipeline.run(["fake://playlist"])
+
+        playlist = self.context.playlists[0]
+        self.assertIsNone(playlist.zip_path)
+        self.assertEqual(list((self.root / "out").glob("*.zip")), [])
 
     def test_resolve_failure_is_reported(self) -> None:
         class Broken(FakeDownloader):

@@ -163,16 +163,16 @@ def collect_settings(
         vbr_quality = 7
 
     output_fn("\nPhone speed and battery use:")
-    output_fn("  1) Battery saver — 1 download, 1 encoder, 2 fragments")
-    output_fn("  2) Balanced — 4 downloads, up to 4 encoders, 8 fragments")
-    output_fn("  3) Maximum speed — 8 downloads, up to 8 encoders, 16 fragments")
+    output_fn("  1) Battery saver — 1 download, 1 encoder")
+    output_fn("  2) Balanced — 4 downloads, up to 4 encoders")
+    output_fn("  3) Maximum speed — 8 downloads, up to 8 encoders")
     output_fn("Maximum speed uses more battery and can make the phone warmer.")
     speed = _choice(input_fn, "Choose speed [3]: ", {"1", "2", "3"}, "3")
     balanced_encoders = min(4, default_convert_workers())
     max_encoders = default_convert_workers()
     workloads = {
-        "1": (1, 1, 2),
-        "2": (4, balanced_encoders, 8),
+        "1": (1, 1, 16),
+        "2": (4, balanced_encoders, 16),
         "3": (8, max_encoders, 16),
     }
     download_workers, convert_workers, fragments = workloads[speed]
@@ -183,7 +183,7 @@ def collect_settings(
 
     default_output = default_output_directory()
     output_text = input_fn(
-        f"\nOutput folder [Download folder: {default_output}]: "
+        f"\nDownloads folder [project/richdownload: {default_output}]: "
     ).strip()
     output_path = str(Path(output_text).expanduser()) if output_text else str(default_output)
     zip_output = _yes_no(

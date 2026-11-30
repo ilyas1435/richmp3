@@ -39,7 +39,8 @@ The Run launcher delegates to the unchanged CLI.
 - No API keys or other secrets are required for public media. Some sites
   require cookies or reject cloud-hosted traffic. Do not commit cookie files;
   supply private cookies only if needed using the existing `--cookies` option.
-- Downloads and playlist ZIPs go to `downloads/` by default (ignored by Git).
+- Downloads go to `richdownload/` by default. Playlists get a folder each and
+  standalone videos go directly in `richdownload/`. ZIPs are off by default.
   Retrieve output files from the file tree.
 - There is no web preview or web deployment to configure.
 

@@ -63,8 +63,8 @@ class Downloader:
             "fragment_retries": self.settings.retries,
             "extractor_retries": 2,
             "concurrent_fragment_downloads": self.settings.concurrent_fragments,
-            # Larger read buffer = fewer Python-level write calls on FUSE-backed
-            # phone storage, which is where downloads actually bottleneck.
+            # 1 MiB is the sweet spot: bigger buffers add latency before the
+            # first progress update and do not speed up the network itself.
             "buffersize": 1024 * 1024,
             "format_sort": ["lang"],
         }
@@ -96,7 +96,9 @@ class Downloader:
     # -- metadata -------------------------------------------------------------
 
     @contextmanager
-    def open_playlist(self, url: str) -> Iterator[tuple[str, str | None, Iterator[dict], int | None]]:
+    def open_playlist(
+        self, url: str
+    ) -> Iterator[tuple[str, str | None, Iterator[dict], int | None, bool]]:
         """Open a URL and yield playlist metadata without consuming entries.
 
         With ``extract_flat: in_playlist`` yt-dlp returns a lazy entry list, so
@@ -140,13 +142,13 @@ class Downloader:
                         f"Streaming playlist '{title}'"
                         + (f" (~{expected_int} tracks)" if expected_int else "")
                     )
-                    yield title, uploader, iter(entries), expected_int
+                    yield title, uploader, iter(entries), expected_int, True
                     return
 
                 title = str(info.get("title") or info.get("id") or "audio")
                 uploader = info.get("uploader") or info.get("channel")
                 self.log.info(f"Resolved single track '{title}'")
-                yield title, uploader, iter((info,)), 1
+                yield title, uploader, iter((info,)), 1, False
         except (Cancelled, KeyboardInterrupt):
             # Never convert a user interrupt into a download error: the
             # contextmanager re-raises body exceptions at the yield point.
@@ -182,7 +184,7 @@ class Downloader:
         Kept for dry runs and tests; real runs use :meth:`open_playlist` so the
         first track can start before the whole playlist is enumerated.
         """
-        with self.open_playlist(url) as (title, uploader, entries, expected):
+        with self.open_playlist(url) as (title, uploader, entries, expected, is_playlist):
             tracks: list[Track] = []
             for entry in entries:
                 if not entry:
@@ -195,7 +197,13 @@ class Downloader:
         if not tracks:
             raise DownloadError("The playlist contains no downloadable items")
         self.log.info(f"Resolved playlist '{title}' with {len(tracks)} tracks")
-        return Playlist(url=url, title=title, uploader=uploader, tracks=tracks)
+        return Playlist(
+            url=url,
+            title=title,
+            uploader=uploader,
+            tracks=tracks,
+            is_playlist=is_playlist,
+        )
 
     def list_audio_languages(self, url: str) -> list[dict[str, object]]:
         """Return available audio-language choices for a single media URL."""
@@ -256,6 +264,10 @@ class Downloader:
                 )
 
         options = self._common_options()
+        # Progressive (single-file) streams ignore the fragment budget and are
+        # much faster on a phone connection; HLS/DASH stay as a fallback.
+        options["format_sort"] = ["proto:https", "res", "ext"]
+        options["format_sort_force"] = True
         options.update(
             {
                 "format": _audio_format_selector(self.settings.audio_language, self.log),

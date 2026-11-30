@@ -30,3 +30,4 @@ ln -sfn "$VENV_DIR/bin/richmp3" "$COMMAND_LINK"
 
 echo "RichMP3 installed. Start it with: richmp3"
 "$COMMAND_LINK" version
+"$COMMAND_LINK" share || true

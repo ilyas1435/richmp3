@@ -19,6 +19,7 @@ from richmp3.cli import (
 from richmp3.config import (
     config_path_default,
     default_convert_workers,
+    default_output_directory,
     finalize,
     load_config,
 )
@@ -54,9 +55,9 @@ class CliSettingsTests(unittest.TestCase):
         self.assertEqual(settings.sample_rate, 11025)
         self.assertEqual(settings.download_workers, 8)
         self.assertEqual(settings.convert_workers, default_convert_workers())
-        self.assertEqual(settings.output, Path("downloads"))
+        self.assertEqual(settings.output, default_output_directory())
         self.assertTrue(settings.playlist)
-        self.assertTrue(settings.zip_output)
+        self.assertFalse(settings.zip_output)
         self.assertEqual(settings.mode_label, "VBR")
         self.assertEqual(settings.encoding_label, "VBR Q7")
         self.assertTrue(settings.voice_filter)
@@ -102,6 +103,9 @@ class CliSettingsTests(unittest.TestCase):
         self.assertEqual(_normalize_command(["download", "URL", "-b", "24"]),
                          ["URL", "-b", "24"])
         self.assertEqual(_normalize_command(["help"]), ["--help"])
+        self.assertEqual(_normalize_command(["open"]), ["--open"])
+        self.assertEqual(_normalize_command(["doctor"]), ["--doctor"])
+        self.assertEqual(_normalize_command(["share"]), ["--install-share"])
         self.assertEqual(
             _normalize_command(["languages", "URL"]),
             ["--list-audio-languages", "URL"],
@@ -109,7 +113,7 @@ class CliSettingsTests(unittest.TestCase):
 
     def test_running_without_arguments_opens_english_menu(self) -> None:
         output = StringIO()
-        with patch("builtins.input", return_value="6"), redirect_stdout(output):
+        with patch("builtins.input", return_value="9"), redirect_stdout(output):
             self.assertEqual(main([]), 0)
         self.assertIn("Change and save settings", output.getvalue())
         self.assertIn("Download using saved settings", output.getvalue())
@@ -165,7 +169,7 @@ class CliSettingsTests(unittest.TestCase):
         with Path("pyproject.toml").open("rb") as config_file:
             config = tomllib.load(config_file)
         self.assertEqual(__version__, config["project"]["version"])
-        self.assertEqual(__version__, "1.7.1")
+        self.assertEqual(__version__, "1.8.0")
 
     def test_flags_override(self) -> None:
         settings, _ = finalize(

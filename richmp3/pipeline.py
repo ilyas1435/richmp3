@@ -94,20 +94,24 @@ class Pipeline:
                 uploader,
                 entries,
                 expected,
+                is_playlist,
             ):
                 playlist.title = title
                 playlist.uploader = uploader
+                playlist.is_playlist = is_playlist
                 playlist.stage = Stage.QUEUED
                 self.context.finished = False
                 self.ui.refresh()
 
                 if self.settings.dry_run:
-                    self._plan_only(playlist, entries, expected)
+                    self._plan_only(playlist, entries, expected, is_playlist)
                     return
 
-                layout = make_layout(self.settings, playlist.title)
+                layout = make_layout(self.settings, playlist.title, is_playlist)
                 playlist.directory = layout.playlist_dir
-                playlist.zip_path = layout.zip_path
+                playlist.zip_path = (
+                    layout.zip_path if self.settings.zip_output else None
+                )
                 prepare_layout(layout)
 
                 try:
@@ -118,8 +122,10 @@ class Pipeline:
                     finally:
                         cleanup_temp_dir(layout.temp_dir)
                         try:
-                            if layout.playlist_dir.is_dir() and not any(
-                                layout.playlist_dir.iterdir()
+                            if (
+                                layout.is_playlist
+                                and layout.playlist_dir.is_dir()
+                                and not any(layout.playlist_dir.iterdir())
                             ):
                                 layout.playlist_dir.rmdir()
                         except OSError:
@@ -148,10 +154,11 @@ class Pipeline:
         playlist: Playlist,
         entries: Iterator[dict],
         expected: int | None,
+        is_playlist: bool,
     ) -> None:
-        layout = make_layout(self.settings, playlist.title)
+        layout = make_layout(self.settings, playlist.title, is_playlist)
         playlist.directory = layout.playlist_dir
-        playlist.zip_path = layout.zip_path
+        playlist.zip_path = layout.zip_path if self.settings.zip_output else None
         width = self.settings.number_width or max(4, len(str(expected or 1)))
         index = 0
         for entry in entries:
@@ -348,7 +355,6 @@ class Pipeline:
         if should_skip(target, self.settings):
             mark_skipped(track, target)
             self.log.info(f"Skipping existing file: {target.name}")
-            self.ui.refresh()
             return None
 
         attempts = self.settings.retries + 1
@@ -365,7 +371,6 @@ class Pipeline:
             track.eta = None
             try:
                 track.stage = Stage.FETCHING
-                self.ui.refresh()
                 raw = self.downloader.download(
                     track,
                     layout.temp_dir,
@@ -397,7 +402,6 @@ class Pipeline:
                     continue
                 track.stage = Stage.FAILED
                 self.ui.notify(f"Failed {track.title}: {exc}", "error")
-                self.ui.refresh()
                 return None
         return None
 
@@ -420,7 +424,6 @@ class Pipeline:
             track.convert_fraction = 0.0
             track.convert_speed = None
             track.error = None
-            self.ui.refresh()
             try:
                 self.converter.convert(
                     raw,
@@ -432,7 +435,6 @@ class Pipeline:
                 track.final_bytes = target.stat().st_size
 
                 track.stage = Stage.CLEANING
-                self.ui.refresh()
                 cleanup_raw(raw, track.index)
                 track.stage = Stage.COMPLETED
                 self.log.info(f"Completed {target.name}")
@@ -461,7 +463,6 @@ class Pipeline:
                 cleanup_raw(raw, track.index)
                 track.stage = Stage.FAILED
                 self.ui.notify(f"Failed {track.title}: {exc}", "error")
-                self.ui.refresh()
                 return
 
     def _wait_before_retry(self, attempt: int) -> None:
@@ -508,7 +509,12 @@ class Pipeline:
 
         Returns ``True`` only when a ZIP was written and verified.
         """
-        if self.settings.dry_run or not self.settings.zip_output:
+        if (
+            self.settings.dry_run
+            or not self.settings.zip_output
+            or not playlist.is_playlist
+            or layout.zip_path is None
+        ):
             return False
         if self.cancel_event.is_set():
             return False

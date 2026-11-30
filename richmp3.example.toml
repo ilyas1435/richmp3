@@ -1,9 +1,8 @@
 # RichMP3 example configuration.
 # Copy to ./richmp3.toml or ~/.config/richmp3/config.toml, then edit.
-# Every value here is optional. The output example is for Termux;
-# elsewhere RichMP3 defaults to ./downloads.
+# Every value here is optional. Downloads default to ./richdownload.
 
-output = "~/storage/shared/Download" # Android Download folder in Termux
+# output = "/storage/emulated/0/Download/richmp3/richdownload"
 bitrate = 24
 vbr_quality = 7
 sample_rate = 11025
@@ -15,7 +14,7 @@ voice_filter = true   # highpass/lowpass at <=16 kHz for clearer voice
 download_workers = 8
 convert_workers = 8
 playlist = true
-zip = true
+zip = false           # true = one ZIP per playlist
 zip_method = "stored" # stored | deflate
 keep_folder = false   # delete the source folder after a successful zip
 
@@ -27,6 +26,8 @@ retries = 3
 number_width = 0      # 0 = auto, minimum 4 digits
 overwrite = false
 timeout = 30
-concurrent_fragments = 16
+concurrent_fragments = 16 # parallel fragments per track
+temp_dir = ""             # empty = auto (fast private temp when available)
 log_file = ""         # e.g. "~/richmp3.log"
 no_ui = false
+notify = false        # true = Termux notification with live progress

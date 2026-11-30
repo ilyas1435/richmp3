@@ -453,7 +453,7 @@ def print_summary(console: Console, context: UIContext, settings: Settings) -> N
         pad_edge=False,
         padding=(0, 1, 0, 0),
     )
-    table.add_column("Playlist", style="bright_white", overflow="fold")
+    table.add_column("Item", style="bright_white", overflow="fold")
     table.add_column("Done", justify="right", style="bright_green")
     table.add_column("Skipped", justify="right", style="grey58")
     table.add_column("Failed", justify="right", style="bright_red")
@@ -461,7 +461,11 @@ def print_summary(console: Console, context: UIContext, settings: Settings) -> N
 
     for playlist in context.playlists:
         destination = Text()
-        if playlist.directory and playlist.directory.exists():
+        if not playlist.is_playlist and playlist.tracks:
+            single = playlist.tracks[0].output_path
+            if single:
+                destination.append(str(single), style="grey62")
+        if not destination.plain and playlist.directory and playlist.directory.exists():
             destination.append(str(playlist.directory), style="grey62")
         if playlist.zip_path and playlist.zip_path.exists():
             if destination.plain:
@@ -543,12 +547,17 @@ def print_dry_run(console: Console, settings: Settings, context: UIContext) -> N
                 Text(format_duration(track.duration)),
             )
     console.print(table)
+    folder_state = (
+        "kept"
+        if not settings.zip_output or settings.keep_folder
+        else "removed after zip"
+    )
     console.print(
         Text(
             f"{settings.audio_format.upper()} · {settings.encoding_label} "
             f"· {settings.sample_rate} Hz · mono · "
             f"zip {settings.zip_method if settings.zip_output else 'off'}"
-            f" · folder {'kept' if settings.keep_folder else 'removed after zip'}",
+            f" · folder {folder_state}",
             style="grey58",
         )
     )

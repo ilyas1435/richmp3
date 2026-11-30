@@ -5,8 +5,9 @@ Fast, resilient audio downloading and conversion in a single command.
 RichMP3 pulls the **lowest-bandwidth audio** available from YouTube, SoundCloud,
 Archive.org and the 1000+ other sites supported by yt-dlp, converts it to a
 compact **mono** file with FFmpeg, keeps filenames and folder names in full
-Unicode (Arabic included), and archives each finished playlist as a ZIP — all
-while a live Rich dashboard shows per-track and overall progress.
+Unicode (Arabic included), saves each playlist in its own folder, and puts
+standalone videos directly in one shared downloads folder — all while a live
+Rich dashboard shows per-track and overall progress.
 
 ```
 RichMP3   قائمة القرآن الكريم   12 tracks · 7 done
@@ -37,20 +38,24 @@ Overall █████████████░░░░░░░░░░░
   normalisation, bidi-control stripping and byte-safe UTF-8 truncation.
 - **Playlists and channels** — resolved once with `extract_flat: in_playlist` and
   consumed lazily, so workers start on the first track without waiting for the
-  whole playlist to enumerate. Files land in one folder per playlist, in order.
+  whole playlist to enumerate. Each playlist gets its own folder with numbered
+  tracks; standalone videos go directly into the shared downloads folder.
 - **Parallel producer/consumer** — separate download and encoder pools: a track
   starts encoding the moment its download finishes while later tracks keep
-  downloading. Fragmented HLS/DASH downloads fetch up to 16 fragments at once,
-  and each encoder is pinned to one thread.
+  downloading. Fragmented HLS/DASH downloads share an automatic connection
+  budget, and each encoder is pinned to one thread.
 - **Self-cleaning** — every raw download is deleted right after a successful
-  conversion; only final files and the ZIP remain. When zipping succeeds the
-  duplicate source folder is deleted too (`--keep-folder` opts out).
+  conversion; only final files remain. ZIP archives are optional
+  (`--zip`), and when enabled the duplicate source folder is deleted
+  (`--keep-folder` opts out).
 - **Crash-resistant** — per-track retries with backoff, failure isolation,
   atomic conversion/zip writes, and a cancellation path that terminates FFmpeg.
 - **Two interfaces** — live Rich dashboard on a TTY, plain line output for pipes
   and `--no-ui`.
 - **Savings report** — the end-of-run panel shows original vs. final size,
   bright-green MB + % saved, and total elapsed minutes.
+- **Android share target** — `richmp3 share` installs a Termux URL opener so
+  YouTube links can be shared straight from the Android share sheet.
 
 ## Requirements
 
@@ -75,8 +80,30 @@ The installer creates a virtual environment, installs Python and FFmpeg
 dependencies, and adds `richmp3` to Termux's command path. After installation,
 run `richmp3` to open the menu. This initial clone command is for first-time
 installation; use `richmp3 update` for later updates.
-Run `termux-setup-storage` once and grant access so RichMP3 can save to the
-shared Android `Download` folder.
+
+Downloads go to `richdownload` inside the project checkout by default. Use
+`-o` (or `output` in the config) to save somewhere else. If you choose the
+shared Android `Download` folder, run `termux-setup-storage` once and grant
+access.
+
+### Share from YouTube
+
+Run this once:
+
+```bash
+richmp3 share
+```
+
+Then open a YouTube video, tap **Share**, choose **Termux**, and RichMP3 starts
+the download. The shortcut holds a wake lock during the run and shows a live
+progress notification, then a correct completed/failed notification. It needs
+Termux:API (`pkg install termux-api` plus the Termux:API app).
+
+For a manual background run, use the same flag:
+
+```bash
+richmp3 --notify --no-ui URL
+```
 
 ### Install from a local checkout
 
@@ -107,11 +134,16 @@ richmp3 -p lecture URL
 # Check GitHub and safely pull fast-forward updates
 richmp3 update
 
+# Open the downloads folder, check the system, install Android sharing
+richmp3 open
+richmp3 doctor
+richmp3 share
+
 # Show version and all commands
 richmp3 version
 richmp3 help
 
-# Default: MP3 VBR Q7, 11025 Hz, mono, ZIP enabled
+# Default: MP3 VBR Q7, 11025 Hz, mono, ZIP off
 richmp3 "https://www.youtube.com/playlist?list=..."
 
 # Several URLs in one run
@@ -143,22 +175,23 @@ richmp3 --limit-rate 300k --workers 2 URL
 richmp3 --cookies ~/cookies.txt URL
 ```
 
-On Termux, the default output is `~/storage/shared/Download`; run
-`termux-setup-storage` and grant access once. On other systems it defaults to
-`./downloads`.
+By default, all downloads go to `richdownload` inside the project checkout.
+Use `-o` to choose another folder; on Termux, run `termux-setup-storage` first
+if you want to save in the shared Android `Download` folder.
 
 In the interactive menu, **Download** asks for a URL and uses saved settings;
-**Change and save settings** edits future defaults. Run `richmp3 wizard` when
-you want to choose settings for one download.
+**Change and save settings** edits future defaults. The menu also opens the
+downloads folder, checks the system, installs the Android share shortcut, and
+updates the checkout. Run `richmp3 wizard` when you want to choose settings for
+one download.
 
 The wizard offers MP3 VBR, ABR and CBR modes, speech-quality presets, phone
-workload presets, an output directory, audio language, and an optional ZIP.
+workload presets, a downloads folder, audio language, and an optional ZIP.
 Its default lecture profile is VBR Q7 at 11025 Hz. The maximum-speed preset
-uses up to 8 download workers, 8 encoders, and 16 media fragments; it can use
-more battery and warm the phone. Choose balanced or battery saver to reduce
-load. MP3 is chosen instead of Opus for broad compatibility with older
-players. Wizard choices apply to that run; normal configuration-file and CLI
-options remain available.
+uses up to 8 download workers and 8 encoders; it can use more battery and warm
+the phone. Choose balanced or battery saver to reduce load. MP3 is chosen
+instead of Opus for broad compatibility with older players. Wizard choices
+apply to that run; normal configuration-file and CLI options remain available.
 
 The saved settings menu stores choices in the active `richmp3.toml` or the
 user config at `~/.config/richmp3/config.toml`. Run `richmp3 settings` to edit
@@ -207,10 +240,11 @@ Exit codes: `0` success, `1` one or more failures, `2` setup error
 | container | MP3 | `--format opus` produces Ogg/Opus |
 | download workers | `8` | parallel tracks; lower with `--workers` if needed |
 | encode workers | CPU cores, max 8 | parallel FFmpeg processes (`-threads 1` each) |
-| concurrent fragments | `16` | parallel HLS/DASH fragment fetches |
+| concurrent fragments | `16` | parallel fragments per track; lower with `--fragments` |
 | audio language | `original` | prefers original; use `richmp3 languages URL` to list alternatives |
-| ZIP | on | `stored` by default (audio does not compress) |
+| ZIP | off | `--zip` enables one archive per playlist (`stored` by default) |
 | source folder | removed after ZIP | `--keep-folder` keeps it |
+| downloads folder | `richdownload` in the project | override with `-o` |
 
 VBR is the default and uses LAME's `-q:a` quality scale. Use `--mode abr` to
 target an average bitrate, or `--mode cbr` for a fixed bitrate. For VBR, set
@@ -227,20 +261,22 @@ the encoder; the requested rate still controls the encoded bandwidth.
 ## Output layout
 
 ```
-downloads/
+richdownload/
 ├── قائمة قصائد عربية/
 │   ├── 0001 -  أولى.mp3
 │   ├── 0002 -  ثانية.mp3
 │   └── 0003 -  ثالثة.mp3
-└── قائمة قصائد عربية.zip
+├── عنوان فيديو فردي.mp3
+└── عنوان فيديو آخر.mp3
 ```
 
-- Folder name = playlist/channel title (sanitised, never transliterated).
+- Playlists and channels get a folder named after the playlist (sanitised,
+  never transliterated). Standalone videos go directly into `richdownload/`.
 - Prefix width is automatic (minimum 4 digits) or fixed with `--number-width`.
-- Raw downloads live in a hidden sibling `.<folder>.part/` directory on the same
-  filesystem and are removed after every successful conversion.
-- After a successful ZIP, the source folder is removed by default; pass
-  `--keep-folder` (or `keep_folder = true`) to keep it.
+- Raw downloads use a fast temporary folder (`$TMPDIR/richmp3` in Termux when
+  there is space, otherwise `.richmp3-tmp/`) and are removed after conversion.
+- `--zip` archives each playlist folder; the source folder is then removed by
+  default. `--keep-folder` keeps it. Standalone videos are never zipped.
 - Re-running a URL skips files that already exist; pass `--overwrite` to redo
   them. Conversion and ZIP writes use a `.part` file and an atomic rename.
 
@@ -262,7 +298,7 @@ RichMP3 reads `./richmp3.toml` or `~/.config/richmp3/config.toml` if present.
 Command-line flags override the file. Use `--config PATH` for an explicit file.
 
 ```toml
-output = "~/storage/shared/Download" # Termux; use "downloads" elsewhere
+# output = "/storage/emulated/0/Download/richmp3/richdownload"
 bitrate = 24
 vbr_quality = 7
 sample_rate = 11025
@@ -273,7 +309,7 @@ voice_filter = true   # strip rumble/hiss at <=16 kHz
 download_workers = 8
 convert_workers = 8
 playlist = true
-zip = true
+zip = false
 zip_method = "stored" # stored | deflate
 retries = 3
 number_width = 4
@@ -284,7 +320,9 @@ limit_rate = "500k"
 js_runtime = "auto"   # auto | deno | node | bun | quickjs
 remote_components = false  # allow yt-dlp's EJS solver for better YouTube formats
 timeout = 30
-concurrent_fragments = 16
+concurrent_fragments = 16  # parallel fragments per track
+temp_dir = ""              # empty = auto (fast private temp when available)
+notify = false             # true = Termux notification with live progress
 log_file = "~/richmp3.log"
 no_ui = false
 ```
@@ -326,10 +364,13 @@ cancellation and every UI render width.
   battery saver if the phone warms up or storage becomes a bottleneck.
 - Downloads and encodes run in separate pools. A slow encode never idles a
   download worker, so playlists stay network-saturated until the last file.
-- Downloads are network-bound and fragmented media (`concurrent_fragments = 16`)
-  benefits from parallelism; reduce it with `--fragments` if the connection is
-  unstable.
-- `--no-zip` saves a full read/write pass of the playlist on slow storage.
+- Downloads are network-bound. Fragmented media benefits from parallel
+  fragments (`concurrent_fragments = 16`); reduce it with `--fragments` if the
+  connection is unstable.
+- ZIP is off by default, which avoids a full read/write pass on slow storage.
+  Use `--zip` only when you need an archive.
+- Raw downloads use fast private storage when available, so shared FUSE storage
+  is written once for the final file instead of twice.
 - `--no-voice-filter` keeps full-band audio if you are archiving music rather
   than speech.
 - FFmpeg runs as a child process; `Ctrl+C` terminates the process group and

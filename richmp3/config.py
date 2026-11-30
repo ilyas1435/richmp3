@@ -49,6 +49,8 @@ CONFIG_KEYS = frozenset(
         "timeout",
         "concurrent_fragments",
         "audio_language",
+        "temp_dir",
+        "notify",
     }
 )
 
@@ -60,11 +62,15 @@ def is_termux() -> bool:
     )
 
 
+def project_root() -> Path:
+    """Return the checkout root, or the current directory for a wheel install."""
+    root = Path(__file__).resolve().parent.parent
+    return root if (root / "pyproject.toml").is_file() else Path.cwd()
+
+
 def default_output_directory() -> Path:
-    """Use Android shared Downloads in Termux; use a local folder elsewhere."""
-    if is_termux():
-        return Path.home() / "storage" / "shared" / "Download"
-    return Path("downloads")
+    """Keep all downloads in one project folder named ``richdownload``."""
+    return project_root() / "richdownload"
 
 
 def default_convert_workers() -> int:
@@ -92,7 +98,7 @@ class Settings:
     download_workers: int = field(default_factory=default_download_workers)
     convert_workers: int = field(default_factory=default_convert_workers)
     playlist: bool = True
-    zip_output: bool = True
+    zip_output: bool = False
     zip_method: str = "stored"
 
     cookies: Path | None = None
@@ -108,7 +114,9 @@ class Settings:
     log_file: Path | None = None
     dry_run: bool = False
     timeout: float = 30.0
-    concurrent_fragments: int = 16
+    concurrent_fragments: int = 16  # parallel fragments per track
+    temp_dir: Path | None = None
+    notify: bool = False
 
     @property
     def extension(self) -> str:
@@ -206,16 +214,24 @@ def finalize(settings: Settings) -> tuple[Settings, list[str]]:
     if retries != settings.retries:
         notices.append(f"Retries clamped to {retries}")
 
-    fragments = max(1, min(16, settings.concurrent_fragments))
+    # 16 is the speed sweet spot; 0/negative (or an empty config value) means default.
+    fragments = 16 if settings.concurrent_fragments <= 0 else max(1, min(32, settings.concurrent_fragments))
+    if fragments != settings.concurrent_fragments:
+        notices.append(f"Fragments clamped to {fragments}")
     timeout = max(5.0, min(300.0, settings.timeout))
     output = Path(settings.output).expanduser()
-    if is_termux() and output == default_output_directory():
+    if is_termux():
         shared_storage = Path.home() / "storage" / "shared"
-        if not shared_storage.is_dir() or not os.access(shared_storage, os.W_OK):
-            raise ValueError(
-                "Android shared storage is not available. "
-                "Run 'termux-setup-storage', grant access, and try again."
-            )
+        try:
+            output.relative_to(shared_storage)
+        except ValueError:
+            pass
+        else:
+            if not shared_storage.is_dir() or not os.access(shared_storage, os.W_OK):
+                raise ValueError(
+                    "Android shared storage is not available. "
+                    "Run 'termux-setup-storage', grant access, and try again."
+                )
 
     normalized = replace(
         settings,
@@ -232,6 +248,7 @@ def finalize(settings: Settings) -> tuple[Settings, list[str]]:
         timeout=timeout,
         cookies=Path(settings.cookies).expanduser() if settings.cookies else None,
         log_file=Path(settings.log_file).expanduser() if settings.log_file else None,
+        temp_dir=Path(settings.temp_dir).expanduser() if settings.temp_dir else None,
     )
     return normalized, notices
 

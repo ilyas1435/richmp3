@@ -114,6 +114,7 @@ class Playlist:
     title: str = "Resolving..."
     uploader: str | None = None
     tracks: list[Track] = field(default_factory=list)
+    is_playlist: bool = True
 
     directory: Path | None = None
     zip_path: Path | None = None

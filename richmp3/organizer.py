@@ -2,21 +2,26 @@
 
 from __future__ import annotations
 
+import os
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-from .config import Settings
+from .config import Settings, is_termux
 from .models import Stage, Track
 from .utils import safe_unlink, sanitize_filename
+
+_MIN_TEMP_FREE = 512 * 1024 * 1024
 
 
 @dataclass(frozen=True)
 class Layout:
-    """Paths used for one playlist."""
+    """Paths used for one playlist or one standalone track."""
 
     playlist_dir: Path
     temp_dir: Path
-    zip_path: Path
+    zip_path: Path | None
+    is_playlist: bool = True
 
 
 def number_width(total: int, configured: int = 0) -> int:
@@ -26,22 +31,60 @@ def number_width(total: int, configured: int = 0) -> int:
     return max(4, len(str(max(total, 1))))
 
 
-def track_filename(track: Track, total: int, settings: Settings, width: int | None = None) -> str:
-    digits = width if width is not None else number_width(total, settings.number_width)
+def track_filename(
+    track: Track,
+    total: int,
+    settings: Settings,
+    width: int | None = None,
+    single: bool = False,
+) -> str:
     title = sanitize_filename(track.title or f"Track {track.index}", max_bytes=170)
+    if single:
+        return f"{title}.{settings.extension}"
+    digits = width if width is not None else number_width(total, settings.number_width)
     return f"{track.index:0{digits}d} - {title}.{settings.extension}"
 
 
-def make_layout(settings: Settings, playlist_title: str) -> Layout:
-    """Build the playlist folder, a sibling temp folder and zip destination."""
+def temp_directory(settings: Settings, base: Path) -> Path:
+    """Prefer Termux's fast private temp; fall back to the output filesystem."""
+    if settings.temp_dir:
+        return Path(settings.temp_dir).expanduser().resolve()
+    if is_termux():
+        candidate = Path(os.environ.get("TMPDIR") or "")
+        if candidate.is_dir():
+            try:
+                free = shutil.disk_usage(candidate).free
+            except OSError:
+                free = 0
+            if free >= _MIN_TEMP_FREE:
+                return (candidate / "richmp3").resolve()
+    return base / ".richmp3-tmp"
+
+
+def make_layout(
+    settings: Settings,
+    playlist_title: str,
+    is_playlist: bool = True,
+) -> Layout:
+    """Build the output layout for a playlist or a standalone video.
+
+    Playlists get their own folder inside the shared output folder.  Standalone
+    videos are written directly into that shared folder.
+    """
     base = Path(settings.output).expanduser().resolve()
     folder = sanitize_filename(playlist_title or "playlist", max_bytes=120, fallback="playlist")
-    playlist_dir = base / folder
-    temp_dir = base / f".{folder}.part"
+    temp_base = temp_directory(settings, base)
+    if is_playlist:
+        return Layout(
+            playlist_dir=base / folder,
+            temp_dir=temp_base / f".{folder}.part",
+            zip_path=base / f"{folder}.zip",
+        )
     return Layout(
-        playlist_dir=playlist_dir,
-        temp_dir=temp_dir,
-        zip_path=base / f"{folder}.zip",
+        playlist_dir=base,
+        temp_dir=temp_base / ".singles.part",
+        zip_path=None,
+        is_playlist=False,
     )
 
 
@@ -57,7 +100,9 @@ def output_path_for(
     settings: Settings,
     width: int | None = None,
 ) -> Path:
-    return layout.playlist_dir / track_filename(track, total, settings, width)
+    return layout.playlist_dir / track_filename(
+        track, total, settings, width, single=not layout.is_playlist
+    )
 
 
 def should_skip(path: Path, settings: Settings) -> bool:

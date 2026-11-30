@@ -99,17 +99,10 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(settings.vbr_quality, 9)
         self.assertTrue(any("VBR quality" in notice for notice in notices))
 
-    def test_termux_default_uses_android_download_folder(self) -> None:
-        with patch.dict(
-            os.environ,
-            {"PREFIX": "/data/data/com.termux/files/usr", "TERMUX_VERSION": "0.118"},
-        ):
-            self.assertEqual(
-                default_output_directory(),
-                Path.home() / "storage" / "shared" / "Download",
-            )
+    def test_default_output_is_project_richdownload(self) -> None:
+        self.assertEqual(default_output_directory().name, "richdownload")
 
-    def test_termux_requires_shared_storage_permission_for_default_folder(self) -> None:
+    def test_termux_requires_shared_storage_permission_for_shared_output(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             with (
                 patch.dict(
@@ -119,7 +112,11 @@ class ConfigTests(unittest.TestCase):
                 patch("richmp3.config.Path.home", return_value=Path(tmp)),
             ):
                 with self.assertRaisesRegex(ValueError, "termux-setup-storage"):
-                    finalize(Settings())
+                    finalize(
+                        Settings(
+                            output=Path.home() / "storage" / "shared" / "Download"
+                        )
+                    )
 
 
 class OrganizerTests(unittest.TestCase):
@@ -144,7 +141,7 @@ class OrganizerTests(unittest.TestCase):
     def test_layout_and_output_path(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             settings = Settings(output=Path(tmp))
-            layout = make_layout(settings, "قائمة/تجريبية")
+            layout = make_layout(settings, "قائمة/تجريبية", is_playlist=True)
             prepare_layout(layout)
             self.assertTrue(layout.playlist_dir.is_dir())
             self.assertTrue(layout.temp_dir.is_dir())
@@ -152,6 +149,17 @@ class OrganizerTests(unittest.TestCase):
             path = output_path_for(track, layout, 1, settings)
             self.assertEqual(path.parent, layout.playlist_dir)
             self.assertTrue(path.name.startswith("0001 - "))
+
+    def test_single_track_goes_directly_into_output_folder(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            settings = Settings(output=Path(tmp))
+            layout = make_layout(settings, "A single video", is_playlist=False)
+            prepare_layout(layout)
+            track = Track(index=1, url="u", title="Yalla")
+            path = output_path_for(track, layout, 1, settings)
+            self.assertEqual(path, Path(tmp) / "Yalla.mp3")
+            self.assertIsNone(layout.zip_path)
+            self.assertFalse(layout.is_playlist)
 
     def test_skip_existing(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
