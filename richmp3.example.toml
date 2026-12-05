@@ -30,4 +30,3 @@ concurrent_fragments = 16 # parallel fragments per track
 temp_dir = ""             # empty = auto (fast private temp when available)
 log_file = ""         # e.g. "~/richmp3.log"
 no_ui = false
-notify = false        # true = Termux notification with live progress

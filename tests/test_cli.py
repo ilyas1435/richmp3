@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 import tomllib
 
@@ -86,6 +86,12 @@ class CliSettingsTests(unittest.TestCase):
         self.assertTrue(self.parse(["--settings"]).settings)
         self.assertTrue(self.parse(["--update"]).update)
 
+    def test_removed_termux_features_are_not_cli_options(self) -> None:
+        for option in ("--notify", "--install-share"):
+            with self.subTest(option=option), redirect_stderr(StringIO()):
+                with self.assertRaises(SystemExit):
+                    self.parse([option])
+
     def test_profile_cli_options_and_friendly_commands(self) -> None:
         args = self.parse(["-p", "lecture", "URL"])
         self.assertEqual(args.profile_name, "lecture")
@@ -105,7 +111,8 @@ class CliSettingsTests(unittest.TestCase):
         self.assertEqual(_normalize_command(["help"]), ["--help"])
         self.assertEqual(_normalize_command(["open"]), ["--open"])
         self.assertEqual(_normalize_command(["doctor"]), ["--doctor"])
-        self.assertEqual(_normalize_command(["share"]), ["--install-share"])
+        with self.assertRaisesRegex(ValueError, "share shortcut has been removed"):
+            _normalize_command(["share"])
         self.assertEqual(
             _normalize_command(["languages", "URL"]),
             ["--list-audio-languages", "URL"],
@@ -113,10 +120,11 @@ class CliSettingsTests(unittest.TestCase):
 
     def test_running_without_arguments_opens_english_menu(self) -> None:
         output = StringIO()
-        with patch("builtins.input", return_value="9"), redirect_stdout(output):
+        with patch("builtins.input", return_value="8"), redirect_stdout(output):
             self.assertEqual(main([]), 0)
         self.assertIn("Change and save settings", output.getvalue())
         self.assertIn("Download using saved settings", output.getvalue())
+        self.assertNotIn("share shortcut", output.getvalue().lower())
         self.assertNotRegex(output.getvalue(), r"[\u0600-\u06FF]")
 
     def test_menu_download_uses_saved_settings_instead_of_settings_wizard(self) -> None:
@@ -169,7 +177,7 @@ class CliSettingsTests(unittest.TestCase):
         with Path("pyproject.toml").open("rb") as config_file:
             config = tomllib.load(config_file)
         self.assertEqual(__version__, config["project"]["version"])
-        self.assertEqual(__version__, "1.8.0")
+        self.assertEqual(__version__, "1.8.1")
 
     def test_flags_override(self) -> None:
         settings, _ = finalize(
@@ -287,6 +295,37 @@ class CliSettingsTests(unittest.TestCase):
         selected = select({"formats": [dub, original]})
         self.assertEqual(selected, [original])
 
+    def test_original_language_uses_smallest_file_without_selecting_a_dub(self) -> None:
+        select = _audio_format_selector("original", _QuietLog())
+        dubbed = {
+            "format_id": "fr",
+            "language": "fr",
+            "format_note": "French dub",
+            "acodec": "opus",
+            "vcodec": "none",
+            "filesize": 1_000_000,
+        }
+        original_large = {
+            "format_id": "en-large",
+            "language": "en",
+            "format_note": "English (original)",
+            "acodec": "opus",
+            "vcodec": "none",
+            "filesize": 20_000_000,
+        }
+        original_small = {
+            "format_id": "en-small",
+            "language": "en",
+            "format_note": "English (original)",
+            "acodec": "opus",
+            "vcodec": "none",
+            "filesize": 5_000_000,
+        }
+        self.assertEqual(
+            select({"formats": [dubbed, original_large, original_small]}),
+            [original_small],
+        )
+
     def test_default_does_not_guess_when_multiple_languages_are_unmarked(self) -> None:
         select = _audio_format_selector("original", _QuietLog())
         formats = [
@@ -304,6 +343,29 @@ class CliSettingsTests(unittest.TestCase):
         self.assertEqual(
             select({"formats": [arabic_high, english, arabic_low]}),
             [arabic_low],
+        )
+
+    def test_known_file_size_takes_priority_over_bitrate(self) -> None:
+        select = _audio_format_selector("ar", _QuietLog())
+        larger_low_bitrate = {
+            "format_id": "ar-small-rate",
+            "language": "ar",
+            "acodec": "opus",
+            "vcodec": "none",
+            "abr": 24,
+            "filesize": 90_000_000,
+        }
+        smaller_high_bitrate = {
+            "format_id": "ar-small-file",
+            "language": "ar",
+            "acodec": "opus",
+            "vcodec": "none",
+            "abr": 48,
+            "filesize_approx": 40_000_000,
+        }
+        self.assertEqual(
+            select({"formats": [larger_low_bitrate, smaller_high_bitrate]}),
+            [smaller_high_bitrate],
         )
 
     def test_language_listing_marks_original_and_groups_formats(self) -> None:

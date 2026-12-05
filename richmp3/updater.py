@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import shlex
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
+
+from .config import is_termux
 
 
 @dataclass(frozen=True)
@@ -60,7 +63,11 @@ def update_from_github(start: Path | None = None) -> UpdateResult:
     if behind == 0:
         if ahead:
             return UpdateResult(False, "No updates to download; the local branch is ahead.")
-        return UpdateResult(False, "RichMP3 is already up to date.")
+        removed_share_target = cleanup_legacy_share_shortcuts()
+        message = "RichMP3 is already up to date."
+        if removed_share_target:
+            message += " The old YouTube share shortcut was removed or restored."
+        return UpdateResult(False, message)
     if ahead:
         return UpdateResult(
             False,
@@ -76,17 +83,72 @@ def update_from_github(start: Path | None = None) -> UpdateResult:
             "Fast-forward update failed. No conflicting changes were merged.",
             ok=False,
         )
+    removed_share_target = cleanup_legacy_share_shortcuts()
     current = _git(root, "rev-parse", "HEAD")
     changed = _git(root, "diff", "--name-only", previous.stdout.strip(), current.stdout.strip())
     paths = set(changed.stdout.splitlines())
     needs_dependencies = bool(paths & {"pyproject.toml", "requirements.txt"})
-    message = "Update installed. Restart RichMP3 to use the new version."
+    message = "Update installed."
     if needs_dependencies:
-        termux_python = Path.home() / ".venvs" / "richmp3" / "bin" / "python"
-        python = str(termux_python) if termux_python.is_file() else "python"
-        command = shlex.join([python, "-m", "pip", "install", "-e", str(root)])
-        message += f" Python dependencies changed; run: {command}"
+        if _install_dependencies(root):
+            message += " Python dependencies were refreshed automatically."
+        else:
+            command = shlex.join(
+                [sys.executable, "-m", "pip", "install", "-e", str(root)]
+            )
+            message += (
+                " Code updated, but dependency setup failed. "
+                f"Run manually: {command}"
+            )
+            return UpdateResult(
+                True,
+                message,
+                ok=False,
+                dependencies_changed=True,
+            )
+    if removed_share_target:
+        message += " The old YouTube share shortcut was removed or restored."
+    message += " Restart RichMP3 to use the new version."
     return UpdateResult(True, message, dependencies_changed=needs_dependencies)
+
+
+def cleanup_legacy_share_shortcuts(home: Path | None = None) -> bool:
+    """Remove only the old RichMP3-generated Termux URL handler."""
+    if not is_termux():
+        return False
+    home = home or Path.home()
+    marker = "# RichMP3 Android share target (installed by 'richmp3 share')"
+    removed = False
+    for target in (
+        home / "bin" / "termux-url-opener",
+        home / ".termux" / "termux-url-opener",
+    ):
+        try:
+            if not target.is_file() or marker not in target.read_text(encoding="utf-8"):
+                continue
+            backup = target.with_name(f"{target.name}.bak")
+            if backup.is_file():
+                backup.replace(target)
+            else:
+                target.unlink()
+            removed = True
+        except OSError:
+            continue
+    return removed
+
+
+def _install_dependencies(root: Path) -> bool:
+    try:
+        result = subprocess.run(
+            [sys.executable, "-m", "pip", "install", "-e", str(root)],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=300,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return result.returncode == 0
 
 
 def find_repository_root(start: Path) -> Path | None:

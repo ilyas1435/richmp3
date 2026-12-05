@@ -23,8 +23,10 @@ Overall █████████████░░░░░░░░░░░
 
 ## Features
 
-- **Bandwidth-first download** — chooses the smallest audio-only stream for
-  the selected language, then converts it to the requested compact format.
+- **Bandwidth-first download** — chooses the smallest known or estimated
+  audio-only file for the selected language, then converts it. When the source
+  omits file-size metadata, it estimates from duration and bitrate, then uses
+  bitrate as the fallback.
 - **Original language by default** — explicitly marked original tracks are
   preferred. If a source exposes several languages but does not identify the
   original, RichMP3 stops and explains how to choose instead of silently
@@ -54,8 +56,6 @@ Overall █████████████░░░░░░░░░░░
   and `--no-ui`.
 - **Savings report** — the end-of-run panel shows original vs. final size,
   bright-green MB + % saved, and total elapsed minutes.
-- **Android share target** — `richmp3 share` installs a Termux URL opener so
-  YouTube links can be shared straight from the Android share sheet.
 
 ## Requirements
 
@@ -65,45 +65,21 @@ Overall █████████████░░░░░░░░░░░
 
 ### Install on Termux
 
-This one-time command installs the launcher and its dependencies. It uses the
-public GitHub repository and keeps the editable checkout in Termux home so
-`richmp3 update` can update it later:
+Install or refresh RichMP3 with one command:
 
 ```bash
-pkg update -y && pkg install -y git && \
-mkdir -p "$HOME/.local/share" && \
-git clone --depth 1 https://github.com/ilyas1435/richmp3.git "$HOME/.local/share/richmp3" && \
-bash "$HOME/.local/share/richmp3/install_termux.sh"
+curl -fsSL https://raw.githubusercontent.com/ilyas1435/richmp3/main/install_termux.sh | bash
 ```
 
-The installer creates a virtual environment, installs Python and FFmpeg
-dependencies, and adds `richmp3` to Termux's command path. After installation,
-run `richmp3` to open the menu. This initial clone command is for first-time
-installation; use `richmp3 update` for later updates.
+The installer creates a virtual environment, installs dependencies, adds the
+`richmp3` command shortcut, and safely updates an existing clean checkout. If
+you already have an older installation, run this command once to refresh the
+installer and dependencies. After that, `richmp3 update` is enough.
 
 Downloads go to `richdownload` inside the project checkout by default. Use
 `-o` (or `output` in the config) to save somewhere else. If you choose the
 shared Android `Download` folder, run `termux-setup-storage` once and grant
 access.
-
-### Share from YouTube
-
-Run this once:
-
-```bash
-richmp3 share
-```
-
-Then open a YouTube video, tap **Share**, choose **Termux**, and RichMP3 starts
-the download. The shortcut holds a wake lock during the run and shows a live
-progress notification, then a correct completed/failed notification. It needs
-Termux:API (`pkg install termux-api` plus the Termux:API app).
-
-For a manual background run, use the same flag:
-
-```bash
-richmp3 --notify --no-ui URL
-```
 
 ### Install from a local checkout
 
@@ -134,10 +110,9 @@ richmp3 -p lecture URL
 # Check GitHub and safely pull fast-forward updates
 richmp3 update
 
-# Open the downloads folder, check the system, install Android sharing
+# Open the downloads folder and check the system
 richmp3 open
 richmp3 doctor
-richmp3 share
 
 # Show version and all commands
 richmp3 version
@@ -181,9 +156,8 @@ if you want to save in the shared Android `Download` folder.
 
 In the interactive menu, **Download** asks for a URL and uses saved settings;
 **Change and save settings** edits future defaults. The menu also opens the
-downloads folder, checks the system, installs the Android share shortcut, and
-updates the checkout. Run `richmp3 wizard` when you want to choose settings for
-one download.
+downloads folder, checks the system, and updates the checkout. Run
+`richmp3 wizard` when you want to choose settings for one download.
 
 The wizard offers MP3 VBR, ABR and CBR modes, speech-quality presets, phone
 workload presets, a downloads folder, audio language, and an optional ZIP.
@@ -210,8 +184,9 @@ the selected profile. Saving an existing name asks before replacing it.
 
 `richmp3 update` checks the configured GitHub upstream and pulls
 only when the checkout is clean and can be fast-forwarded. It never stashes,
-resets, or merges conflicting work. If dependencies change, it tells you to
-reinstall them in the project environment. Restart RichMP3 after an update.
+resets, or merges conflicting work. When dependencies change, it reinstalls
+them automatically in the active Python environment. Restart RichMP3 after an
+update.
 The updater requires running from a Git checkout with an upstream branch
 configured; a wheel-only installation cannot update its source files.
 
@@ -322,7 +297,6 @@ remote_components = false  # allow yt-dlp's EJS solver for better YouTube format
 timeout = 30
 concurrent_fragments = 16  # parallel fragments per track
 temp_dir = ""              # empty = auto (fast private temp when available)
-notify = false             # true = Termux notification with live progress
 log_file = "~/richmp3.log"
 no_ui = false
 ```

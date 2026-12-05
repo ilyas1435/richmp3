@@ -50,7 +50,6 @@ CONFIG_KEYS = frozenset(
         "concurrent_fragments",
         "audio_language",
         "temp_dir",
-        "notify",
     }
 )
 
@@ -116,7 +115,6 @@ class Settings:
     timeout: float = 30.0
     concurrent_fragments: int = 16  # parallel fragments per track
     temp_dir: Path | None = None
-    notify: bool = False
 
     @property
     def extension(self) -> str:

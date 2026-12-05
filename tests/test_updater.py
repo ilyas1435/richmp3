@@ -3,9 +3,10 @@ from __future__ import annotations
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
-from richmp3.updater import update_from_github
+from richmp3.updater import cleanup_legacy_share_shortcuts, update_from_github
 
 
 def git(path: Path, *args: str) -> str:
@@ -87,17 +88,50 @@ class UpdaterTests(unittest.TestCase):
         self.assertFalse((self.local / "new-file.txt").exists())
         self.assertEqual((self.local / "README.md").read_text(), "my local change\n")
 
-    def test_reports_dependency_files_that_need_reinstall(self) -> None:
+    def test_refreshes_dependencies_after_dependency_update(self) -> None:
         (self.writer / "requirements.txt").write_text("rich>=14\n", encoding="utf-8")
         git(self.writer, "add", "requirements.txt")
         git(self.writer, "commit", "-m", "dependency update")
         git(self.writer, "push", "origin", "main")
 
-        result = update_from_github(self.local)
+        with patch("richmp3.updater._install_dependencies", return_value=True) as install:
+            result = update_from_github(self.local)
 
         self.assertTrue(result.updated)
         self.assertTrue(result.dependencies_changed)
-        self.assertIn("pip install -e", result.message)
+        self.assertIn("refreshed automatically", result.message)
+        install.assert_called_once_with(self.local)
+
+    def test_failed_dependency_refresh_gives_manual_command(self) -> None:
+        (self.writer / "pyproject.toml").write_text("[project]\nname='test'\n", encoding="utf-8")
+        git(self.writer, "add", "pyproject.toml")
+        git(self.writer, "commit", "-m", "dependency update")
+        git(self.writer, "push", "origin", "main")
+
+        with patch("richmp3.updater._install_dependencies", return_value=False):
+            result = update_from_github(self.local)
+
+        self.assertTrue(result.updated)
+        self.assertFalse(result.ok)
+        self.assertIn("Run manually:", result.message)
+
+    def test_cleanup_restores_only_richmp3_share_handler_backup(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            target = home / "bin" / "termux-url-opener"
+            target.parent.mkdir()
+            target.write_text(
+                "# RichMP3 Android share target (installed by 'richmp3 share')\n",
+                encoding="utf-8",
+            )
+            backup = target.with_name("termux-url-opener.bak")
+            backup.write_text("# user's previous handler\n", encoding="utf-8")
+
+            with patch("richmp3.updater.is_termux", return_value=True):
+                self.assertTrue(cleanup_legacy_share_shortcuts(home))
+
+            self.assertEqual(target.read_text(encoding="utf-8"), "# user's previous handler\n")
+            self.assertFalse(backup.exists())
 
 
 if __name__ == "__main__":

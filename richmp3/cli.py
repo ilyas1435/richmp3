@@ -25,12 +25,10 @@ from .config import (
     default_download_workers,
     default_output_directory,
     finalize,
-    is_termux,
     load_config,
 )
 from .downloader import DownloadError, Downloader
 from .models import Stage
-from .notify import TermuxNotifier
 from .pipeline import Pipeline
 from .ui import UIContext, build_ui, print_dry_run, print_summary
 from .utils import Log, parse_rate
@@ -47,7 +45,6 @@ commands:
   richmp3 languages URL           list available audio languages
   richmp3 open                    open the downloads folder
   richmp3 doctor                  check ffmpeg, yt-dlp and storage
-  richmp3 share                   install the Android share shortcut
   richmp3 help                    show all download options
 
 download examples:
@@ -218,10 +215,6 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-ui", dest="no_ui", action="store_true",
         help="plain line output (no live dashboard)",
     )
-    parser.add_argument(
-        "--notify", action="store_true", default=None,
-        help="show progress and completion in a Termux notification",
-    )
     parser.add_argument("--log", dest="log_file", default=None, help="write a detailed log here")
     parser.add_argument(
         "--dry-run", action="store_true",
@@ -238,10 +231,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--doctor", action="store_true",
         help="check ffmpeg, yt-dlp, JavaScript runtime and storage",
-    )
-    parser.add_argument(
-        "--install-share", action="store_true",
-        help="install the Android share shortcut for YouTube links",
     )
     interaction_group = parser.add_mutually_exclusive_group()
     interaction_group.add_argument(
@@ -299,9 +288,6 @@ def main(argv: list[str] | None = None) -> int:
         return _doctor()
     if args.open_folder:
         return _open_output(args.config)
-    if args.install_share:
-        return _install_share_opener()
-
     if args.update:
         from .updater import update_from_github
 
@@ -466,11 +452,6 @@ def main(argv: list[str] | None = None) -> int:
 
     context = UIContext()
     ui = build_ui(console, settings, context)
-    notifier = (
-        TermuxNotifier(context)
-        if settings.notify and not settings.dry_run
-        else None
-    )
     pipeline: Pipeline | None = None
     try:
         if not settings.dry_run:
@@ -485,8 +466,6 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         ui.start()
-        if notifier:
-            notifier.start()
         pipeline.run(args.urls)
     except KeyboardInterrupt:  # second interrupt during cleanup
         pipeline.cancel()
@@ -494,8 +473,6 @@ def main(argv: list[str] | None = None) -> int:
         console.print()
         console.print(Text("Interrupted.", style="yellow"))
     finally:
-        if notifier:
-            notifier.stop()
         ui.stop()
         if settings.dry_run:
             print_dry_run(console, settings, context)
@@ -527,10 +504,13 @@ def _normalize_command(argv: list[str]) -> list[str]:
         "profiles": "--list-profiles",
         "open": "--open",
         "doctor": "--doctor",
-        "share": "--install-share",
         "help": "--help",
         "version": "--version",
     }
+    if command == "share":
+        raise ValueError(
+            "The YouTube share shortcut has been removed. Run 'richmp3 URL' instead."
+        )
     if command == "profile":
         if rest == ["list"]:
             return ["--list-profiles"]
@@ -557,10 +537,9 @@ def _interactive_home() -> int:
         console.print("  5) Save named settings")
         console.print("  6) List saved profiles")
         console.print("  7) Check system (doctor)")
-        console.print("  8) Install YouTube share shortcut")
-        console.print("  9) Exit")
+        console.print("  8) Exit")
         try:
-            choice = input("Choose an option [1-9]: ").strip()
+            choice = input("Choose an option [1-8]: ").strip()
         except (EOFError, KeyboardInterrupt):
             console.print("Menu closed.")
             return 0
@@ -570,8 +549,7 @@ def _interactive_home() -> int:
             "4": ["--update"],
             "6": ["--list-profiles"],
             "7": ["--doctor"],
-            "8": ["--install-share"],
-            "9": None,
+            "8": None,
         }
         if choice == "1":
             try:
@@ -601,7 +579,7 @@ def _interactive_home() -> int:
         if choice in actions:
             action = actions[choice]
             return 0 if action is None else main(action)
-        console.print("Choose a number from 1 to 9.")
+        console.print("Choose a number from 1 to 8.")
 
 
 def _open_output(config_path: str | None = None) -> int:
@@ -621,42 +599,6 @@ def _open_output(config_path: str | None = None) -> int:
         except OSError:
             pass
     console.print(f"Downloads folder: {output}")
-    return 0
-
-
-def _install_share_opener() -> int:
-    console = Console(highlight=False)
-    if not is_termux():
-        console.print("The Android share shortcut is only available in Termux.")
-        return 1
-    command = f"{shlex.quote(sys.executable)} -m richmp3 --notify --no-ui"
-    script = f"""#!/data/data/com.termux/files/usr/bin/bash
-# RichMP3 Android share target (installed by 'richmp3 share')
-termux-wake-lock 2>/dev/null || true
-{command} "$@" >> "$HOME/.richmp3-share.log" 2>&1
-status=$?
-termux-wake-unlock 2>/dev/null || true
-exit "$status"
-"""
-    # Termux looks in $HOME/bin; older releases used $HOME/.termux.
-    targets = [
-        Path.home() / "bin" / "termux-url-opener",
-        Path.home() / ".termux" / "termux-url-opener",
-    ]
-    for opener in targets:
-        opener.parent.mkdir(parents=True, exist_ok=True)
-        if opener.exists():
-            backup = opener.with_name("termux-url-opener.bak")
-            try:
-                backup.write_text(opener.read_text(encoding="utf-8"), encoding="utf-8")
-            except OSError:
-                pass
-        opener.write_text(script, encoding="utf-8")
-        opener.chmod(0o755)
-    console.print(f"Share shortcut installed: {targets[0]}")
-    console.print(
-        "Share a YouTube link to Termux, then choose Termux when Android asks."
-    )
     return 0
 
 
@@ -699,11 +641,6 @@ def _doctor() -> int:
     if writable:
         free = shutil.disk_usage(output).free
         check("Free space", free > 512 * 1024 * 1024, f"{free / (1024**3):.1f} GB")
-    opener = Path.home() / "bin" / "termux-url-opener"
-    if not opener.is_file():
-        opener = Path.home() / ".termux" / "termux-url-opener"
-    check("YouTube share shortcut", opener.is_file(), str(opener))
-    check("Termux notifications", bool(shutil.which("termux-notification")), "optional")
     return 0 if essential else 1
 
 
@@ -816,7 +753,6 @@ def _build_settings(args: argparse.Namespace, config: dict[str, Any]) -> Setting
         ),
         no_ui=_as_bool(pick(args.no_ui, cfg.get("no_ui"), default=False), "no_ui"),
         force_ui=args.no_ui is False,
-        notify=_as_bool(pick(args.notify, cfg.get("notify"), default=False), "notify"),
         log_file=_as_path(pick(args.log_file, cfg.get("log_file"), default=None)),
         dry_run=bool(args.dry_run),
         timeout=_as_float(pick(args.timeout, cfg.get("timeout"), default=30.0), "timeout"),

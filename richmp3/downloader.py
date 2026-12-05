@@ -368,7 +368,8 @@ def _audio_format_selector(language: str, log: Log):
                     f"No audio track matched language '{requested}'.{suffix}"
                 )
 
-        chosen = min(candidates, key=_audio_size_key)
+        duration = _as_float(context.get("duration"))
+        chosen = min(candidates, key=lambda fmt: _audio_size_key(fmt, duration))
         code = chosen.get("language") or "unknown"
         note = str(chosen.get("format_note") or "").casefold()
         preference = _as_float(chosen.get("language_preference")) or 0
@@ -453,12 +454,18 @@ def _language_matches(value: object, requested: str) -> bool:
     return actual == requested or actual.startswith(f"{requested}-")
 
 
-def _audio_size_key(fmt: dict) -> tuple[float, float, str]:
+def _audio_size_key(
+    fmt: dict, media_duration: float | None = None
+) -> tuple[float, float, str]:
+    """Prefer the smallest known/estimated file, then the lowest bitrate."""
     bitrate = _as_float(fmt.get("abr") or fmt.get("tbr"))
     size = _as_float(fmt.get("filesize") or fmt.get("filesize_approx"))
+    duration = _as_float(fmt.get("duration")) or media_duration
+    if size is None and bitrate is not None and duration is not None:
+        size = bitrate * 1000 * duration / 8
     return (
-        bitrate if bitrate is not None else math.inf,
         size if size is not None else math.inf,
+        bitrate if bitrate is not None else math.inf,
         str(fmt.get("format_id") or ""),
     )
 
