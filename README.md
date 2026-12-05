@@ -72,9 +72,10 @@ curl -fsSL https://raw.githubusercontent.com/ilyas1435/richmp3/main/install_term
 ```
 
 The installer creates a virtual environment, installs dependencies, adds the
-`richmp3` command shortcut, and safely updates an existing clean checkout. If
-you already have an older installation, run this command once to refresh the
-installer and dependencies. After that, `richmp3 update` is enough.
+`richmp3` command shortcut, backs up an existing launcher before replacing it,
+and safely updates an existing clean checkout. If you already have an older
+installation, run this command once to refresh the installer and dependencies.
+After that, `richmp3 update` is enough.
 
 Downloads go to `richdownload` inside the project checkout by default. Use
 `-o` (or `output` in the config) to save somewhere else. If you choose the

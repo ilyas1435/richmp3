@@ -11,11 +11,6 @@ VENV_DIR="${RICHMP3_VENV_DIR:-$HOME/.venvs/richmp3}"
 COMMAND_LINK="$PREFIX/bin/richmp3"
 REPO_URL="https://github.com/ilyas1435/richmp3.git"
 
-if [[ -e "$COMMAND_LINK" && ! -L "$COMMAND_LINK" ]]; then
-  echo "Cannot install: $COMMAND_LINK exists and is not a symlink."
-  exit 1
-fi
-
 pkg update -y
 pkg install -y git python ffmpeg nodejs
 mkdir -p "$(dirname "$INSTALL_DIR")" "$PREFIX/bin"
@@ -56,6 +51,19 @@ remove_old_share_target "$HOME/.termux/termux-url-opener"
 python -m venv "$VENV_DIR"
 "$VENV_DIR/bin/python" -m pip install --upgrade pip
 "$VENV_DIR/bin/python" -m pip install --editable "$INSTALL_DIR"
+if [[ -e "$COMMAND_LINK" && ! -L "$COMMAND_LINK" ]]; then
+  if [[ ! -f "$COMMAND_LINK" ]]; then
+    echo "Cannot replace $COMMAND_LINK because it is not a regular file."
+    exit 1
+  fi
+  BACKUP_LINK="${COMMAND_LINK}.pre-richmp3"
+  if [[ -e "$BACKUP_LINK" || -L "$BACKUP_LINK" ]]; then
+    echo "Cannot replace $COMMAND_LINK: backup already exists at $BACKUP_LINK."
+    exit 1
+  fi
+  mv "$COMMAND_LINK" "$BACKUP_LINK"
+  echo "Existing launcher saved as $BACKUP_LINK"
+fi
 ln -sfn "$VENV_DIR/bin/richmp3" "$COMMAND_LINK"
 
 echo "RichMP3 is ready. Run: richmp3"

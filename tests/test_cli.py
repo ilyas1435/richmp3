@@ -177,7 +177,7 @@ class CliSettingsTests(unittest.TestCase):
         with Path("pyproject.toml").open("rb") as config_file:
             config = tomllib.load(config_file)
         self.assertEqual(__version__, config["project"]["version"])
-        self.assertEqual(__version__, "1.8.1")
+        self.assertEqual(__version__, "1.8.2")
 
     def test_flags_override(self) -> None:
         settings, _ = finalize(
