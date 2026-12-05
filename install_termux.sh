@@ -56,13 +56,7 @@ if [[ -e "$COMMAND_LINK" && ! -L "$COMMAND_LINK" ]]; then
     echo "Cannot replace $COMMAND_LINK because it is not a regular file."
     exit 1
   fi
-  BACKUP_LINK="${COMMAND_LINK}.pre-richmp3"
-  if [[ -e "$BACKUP_LINK" || -L "$BACKUP_LINK" ]]; then
-    echo "Cannot replace $COMMAND_LINK: backup already exists at $BACKUP_LINK."
-    exit 1
-  fi
-  mv "$COMMAND_LINK" "$BACKUP_LINK"
-  echo "Existing launcher saved as $BACKUP_LINK"
+  rm -f "$COMMAND_LINK"
 fi
 ln -sfn "$VENV_DIR/bin/richmp3" "$COMMAND_LINK"
 
