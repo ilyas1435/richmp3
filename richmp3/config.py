@@ -88,7 +88,7 @@ class Settings:
     output: Path = field(default_factory=default_output_directory)
     bitrate: int = 24
     vbr_quality: int = 7
-    sample_rate: int = 11025
+    sample_rate: int = 22050
     audio_format: str = "mp3"
     mode: str = "vbr"
     voice_filter: bool = True
@@ -129,11 +129,16 @@ class Settings:
 
     @property
     def encoding_label(self) -> str:
-        """Describe the active quality/bitrate setting without ambiguity."""
+        """Describe the active quality/bitrate setting without ambiguity.
+
+        MP3 VBR is quality-based, so the configured bitrate is not an exact
+        output rate.  Showing it as a target keeps the value visible without
+        implying that LAME will always emit exactly that many kbps.
+        """
         if self.audio_format == "opus":
             return f"VBR {self.bitrate} kbps"
         if self.mode == "vbr":
-            return f"VBR Q{self.vbr_quality}"
+            return f"VBR Q{self.vbr_quality} ({self.bitrate} kbps target)"
         return f"{self.mode.upper()} {self.bitrate} kbps"
 
     @property

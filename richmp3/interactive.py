@@ -134,29 +134,29 @@ def collect_settings(
             "\nABR/CBR target bitrate (saved for those modes; VBR ignores it):"
         )
         bitrate = _number(input_fn, "Target bitrate [24 kbps]: ", 24, 8, 64)
-        sample_rate = {"1": 11025, "2": 11025, "3": 16000}.get(quality, 11025)
+        sample_rate = {"1": 16000, "2": 22050, "3": 22050}.get(quality, 22050)
         if quality == "4":
             sample_rate = int(_choice(
                 input_fn,
-                "Sample rate in Hz (8000/11025/12000/16000/22050) [11025]: ",
+                "Sample rate in Hz (8000/11025/12000/16000/22050) [22050]: ",
                 {"8000", "11025", "12000", "16000", "22050"},
-                "11025",
+                "22050",
             ))
     else:
         output_fn("\nAudio quality and file size:")
-        output_fn("  1) Smallest — 16 kbps, 11025 Hz (less clear speech)")
-        output_fn("  2) Balanced for lectures — 24 kbps, 11025 Hz (recommended)")
-        output_fn("  3) Clearer speech — 32 kbps, 16000 Hz")
+        output_fn("  1) Smallest — 16 kbps, 16000 Hz (less clear speech)")
+        output_fn("  2) Balanced for lectures — 24 kbps, 22050 Hz (recommended)")
+        output_fn("  3) Clearer speech — 32 kbps, 22050 Hz")
         output_fn("  4) Custom")
         quality = _choice(input_fn, "Choose quality [2]: ", {"1", "2", "3", "4"}, "2")
-        profiles = {"1": (16, 11025), "2": (24, 11025), "3": (32, 16000)}
+        profiles = {"1": (16, 16000), "2": (24, 22050), "3": (32, 22050)}
         if quality == "4":
             bitrate = _number(input_fn, "Target bitrate in kbps [24]: ", 24, 8, 64)
             sample_rate = int(_choice(
                 input_fn,
-                "Sample rate in Hz (8000/11025/12000/16000/22050) [11025]: ",
+                "Sample rate in Hz (8000/11025/12000/16000/22050) [22050]: ",
                 {"8000", "11025", "12000", "16000", "22050"},
-                "11025",
+                "22050",
             ))
         else:
             bitrate, sample_rate = profiles[quality]
@@ -211,7 +211,7 @@ def _print_summary(settings: dict[str, object], output_fn: Output) -> None:
     mode = str(settings["mode"])
     encode_label = (
         f"VBR Q{settings['vbr_quality']} "
-        f"(ABR/CBR target {settings['bitrate']} kbps saved)"
+        f"({settings['bitrate']} kbps target)"
         if mode == "vbr"
         else f"{mode.upper()} {settings['bitrate']} kbps"
     )

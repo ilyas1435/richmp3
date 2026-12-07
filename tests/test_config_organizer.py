@@ -89,7 +89,7 @@ class ConfigTests(unittest.TestCase):
 
     def test_mode_label(self) -> None:
         self.assertEqual(Settings().mode_label, "VBR")
-        self.assertEqual(Settings().encoding_label, "VBR Q7")
+        self.assertEqual(Settings().encoding_label, "VBR Q7 (24 kbps target)")
         self.assertEqual(Settings(mode="abr").mode_label, "ABR")
         self.assertEqual(Settings(mode="cbr").mode_label, "CBR")
         self.assertEqual(Settings(audio_format="opus", mode="cbr").mode_label, "VBR")

@@ -27,11 +27,11 @@ class CommandTests(unittest.TestCase):
         joined = " ".join(cmd)
         self.assertIn("libmp3lame", joined)
         self.assertIn("-ac 1", joined)
-        self.assertIn("-ar 11025", joined)
+        self.assertIn("-ar 22050", joined)
         self.assertIn("-b:a 24k", joined)
         self.assertIn("-abr 1", joined)
         self.assertIn("-compression_level 9", joined)
-        self.assertIn("-af highpass=f=100,lowpass=f=5000", joined)
+        self.assertNotIn("-af", cmd)
         self.assertEqual(cmd[-1], "out.mp3.part")
 
     def test_voice_filter_can_be_disabled(self) -> None:
@@ -59,7 +59,9 @@ class CommandTests(unittest.TestCase):
         self.assertNotIn("-b:a", command)
 
     def test_opus_command(self) -> None:
-        settings, _ = finalize(Settings(audio_format="opus", bitrate=24))
+        settings, _ = finalize(
+            Settings(audio_format="opus", bitrate=24, sample_rate=12000)
+        )
         converter = Converter(settings, Log())
         cmd = converter.build_command(Path("a"), Path("b.opus.part"))
         joined = " ".join(cmd)

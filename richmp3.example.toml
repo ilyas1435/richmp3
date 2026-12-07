@@ -5,7 +5,7 @@
 # output = "/storage/emulated/0/Download/richmp3/richdownload"
 bitrate = 24
 vbr_quality = 7
-sample_rate = 11025
+sample_rate = 22050
 format = "mp3"        # mp3 | opus
 audio_language = "original" # original, or a code such as en or ar
 mode = "vbr"          # vbr | abr | cbr (MP3 only; Opus is always VBR)

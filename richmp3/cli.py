@@ -45,6 +45,7 @@ commands:
   richmp3 languages URL           list available audio languages
   richmp3 open                    open the downloads folder
   richmp3 doctor                  check ffmpeg, yt-dlp and storage
+  richmp3 change [NAME]           create a short Termux command (e.g. yt)
   richmp3 help                    show all download options
 
 download examples:
@@ -89,7 +90,7 @@ def build_parser() -> argparse.ArgumentParser:
         "-r", "--sample-rate", type=int, default=None,
         help=(
             "sample rate in Hz, 8000-44100 "
-            "(default: 11025 for MP3, 12000 for Opus; snapped to a legal value)"
+            "(default: 22050 for MP3, 12000 for Opus; snapped to a legal value)"
         ),
     )
     parser.add_argument(
@@ -248,6 +249,10 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="check GitHub and fast-forward this clean checkout",
     )
+    interaction_group.add_argument(
+        "--change-alias", nargs="?", const="", metavar="NAME",
+        help="create a short Termux command name (prompts when NAME is omitted)",
+    )
     profile_group = parser.add_mutually_exclusive_group()
     profile_group.add_argument(
         "-p", "--profile", dest="profile_name",
@@ -294,6 +299,21 @@ def main(argv: list[str] | None = None) -> int:
         result = update_from_github()
         console.print(result.message)
         return 0 if result.ok else 1
+
+    if args.change_alias is not None:
+        if args.urls:
+            parser.error("changing the command name does not accept URLs")
+        from .alias import AliasError, change_alias
+
+        try:
+            change_alias(args.change_alias or None)
+        except (EOFError, KeyboardInterrupt):
+            console.print("\nCommand rename cancelled.")
+            return 130
+        except (AliasError, OSError) as exc:
+            console.print(f"Could not change the command name: {exc}")
+            return 1
+        return 0
 
     if args.list_profiles:
         from .profiles import list_profiles
@@ -504,6 +524,7 @@ def _normalize_command(argv: list[str]) -> list[str]:
         "profiles": "--list-profiles",
         "open": "--open",
         "doctor": "--doctor",
+        "change": "--change-alias",
         "help": "--help",
         "version": "--version",
     }
@@ -537,9 +558,10 @@ def _interactive_home() -> int:
         console.print("  5) Save named settings")
         console.print("  6) List saved profiles")
         console.print("  7) Check system (doctor)")
-        console.print("  8) Exit")
+        console.print("  8) Create a short Termux command")
+        console.print("  9) Exit")
         try:
-            choice = input("Choose an option [1-8]: ").strip()
+            choice = input("Choose an option [1-9]: ").strip()
         except (EOFError, KeyboardInterrupt):
             console.print("Menu closed.")
             return 0
@@ -549,7 +571,8 @@ def _interactive_home() -> int:
             "4": ["--update"],
             "6": ["--list-profiles"],
             "7": ["--doctor"],
-            "8": None,
+            "8": ["--change-alias"],
+            "9": None,
         }
         if choice == "1":
             try:
@@ -579,7 +602,7 @@ def _interactive_home() -> int:
         if choice in actions:
             action = actions[choice]
             return 0 if action is None else main(action)
-        console.print("Choose a number from 1 to 8.")
+        console.print("Choose a number from 1 to 9.")
 
 
 def _open_output(config_path: str | None = None) -> int:
@@ -704,7 +727,7 @@ def _build_settings(args: argparse.Namespace, config: dict[str, Any]) -> Setting
             pick(
                 args.sample_rate,
                 cfg.get("sample_rate"),
-                default=12000 if audio_format == "opus" else 11025,
+                default=12000 if audio_format == "opus" else 22050,
             ),
             "sample_rate",
         ),

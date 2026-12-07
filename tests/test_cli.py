@@ -24,8 +24,11 @@ from richmp3.config import (
     load_config,
 )
 from richmp3.downloader import (
+    LIVE_MAX_SECONDS,
     DownloadError,
     _audio_format_selector,
+    _audio_size_key,
+    _download_ranges,
     audio_language_options,
 )
 
@@ -52,14 +55,14 @@ class CliSettingsTests(unittest.TestCase):
         settings, notices = finalize(_build_settings(self.parse(["URL"]), {}))
         self.assertEqual(settings.audio_format, "mp3")
         self.assertEqual(settings.bitrate, 24)
-        self.assertEqual(settings.sample_rate, 11025)
+        self.assertEqual(settings.sample_rate, 22050)
         self.assertEqual(settings.download_workers, 8)
         self.assertEqual(settings.convert_workers, default_convert_workers())
         self.assertEqual(settings.output, default_output_directory())
         self.assertTrue(settings.playlist)
         self.assertFalse(settings.zip_output)
         self.assertEqual(settings.mode_label, "VBR")
-        self.assertEqual(settings.encoding_label, "VBR Q7")
+        self.assertEqual(settings.encoding_label, "VBR Q7 (24 kbps target)")
         self.assertTrue(settings.voice_filter)
         self.assertEqual(settings.audio_language, "original")
         self.assertEqual(settings.js_runtime, "auto")
@@ -75,12 +78,22 @@ class CliSettingsTests(unittest.TestCase):
         )
         self.assertEqual(settings.mode, "vbr")
         self.assertEqual(settings.vbr_quality, 5)
-        self.assertEqual(settings.encoding_label, "VBR Q5")
+        self.assertEqual(settings.encoding_label, "VBR Q5 (24 kbps target)")
 
     def test_wizard_flag_does_not_require_url(self) -> None:
         args = self.parse(["--wizard"])
         self.assertTrue(args.wizard)
         self.assertEqual(args.urls, [])
+
+    def test_change_command_needs_no_url_and_passes_name(self) -> None:
+        with patch("richmp3.alias.change_alias") as change:
+            self.assertEqual(main(["change", "yt"]), 0)
+        change.assert_called_once_with("yt")
+
+    def test_change_command_without_name_prompts(self) -> None:
+        with patch("richmp3.alias.change_alias") as change:
+            self.assertEqual(main(["change"]), 0)
+        change.assert_called_once_with(None)
 
     def test_settings_and_update_commands_need_no_url(self) -> None:
         self.assertTrue(self.parse(["--settings"]).settings)
@@ -111,6 +124,10 @@ class CliSettingsTests(unittest.TestCase):
         self.assertEqual(_normalize_command(["help"]), ["--help"])
         self.assertEqual(_normalize_command(["open"]), ["--open"])
         self.assertEqual(_normalize_command(["doctor"]), ["--doctor"])
+        self.assertEqual(_normalize_command(["change"]), ["--change-alias"])
+        self.assertEqual(
+            _normalize_command(["change", "yt"]), ["--change-alias", "yt"]
+        )
         with self.assertRaisesRegex(ValueError, "share shortcut has been removed"):
             _normalize_command(["share"])
         self.assertEqual(
@@ -120,7 +137,7 @@ class CliSettingsTests(unittest.TestCase):
 
     def test_running_without_arguments_opens_english_menu(self) -> None:
         output = StringIO()
-        with patch("builtins.input", return_value="8"), redirect_stdout(output):
+        with patch("builtins.input", return_value="9"), redirect_stdout(output):
             self.assertEqual(main([]), 0)
         self.assertIn("Change and save settings", output.getvalue())
         self.assertIn("Download using saved settings", output.getvalue())
@@ -177,7 +194,7 @@ class CliSettingsTests(unittest.TestCase):
         with Path("pyproject.toml").open("rb") as config_file:
             config = tomllib.load(config_file)
         self.assertEqual(__version__, config["project"]["version"])
-        self.assertEqual(__version__, "1.8.3")
+        self.assertEqual(__version__, "1.9.0")
 
     def test_flags_override(self) -> None:
         settings, _ = finalize(
@@ -379,6 +396,48 @@ class CliSettingsTests(unittest.TestCase):
         self.assertEqual([choice["language"] for choice in choices], ["en", "ar"])
         self.assertTrue(choices[0]["original"])
         self.assertEqual(choices[0]["format_count"], 2)
+
+
+class DownloadRangeTests(unittest.TestCase):
+    def test_vod_and_finished_live_use_the_full_download(self) -> None:
+        select = _download_ranges(_QuietLog())
+        self.assertEqual(select({"is_live": False}), [{}])
+        self.assertEqual(
+            select({"is_live": False, "live_status": "post_live"}), [{}]
+        )
+        self.assertEqual(
+            select({"is_live": False, "live_status": "was_live"}), [{}]
+        )
+
+    def test_active_live_stream_gets_a_finite_window(self) -> None:
+        select = _download_ranges(_QuietLog(), max_seconds=90)
+        self.assertEqual(
+            select({"is_live": True}),
+            [{"start_time": 0, "end_time": 90}],
+        )
+        self.assertEqual(
+            select({"is_live": False, "live_status": "is_live"}),
+            [{"start_time": 0, "end_time": 90}],
+        )
+        self.assertEqual(LIVE_MAX_SECONDS, 2 * 60 * 60)
+
+    def test_zero_metadata_falls_back_to_a_size_estimate(self) -> None:
+        key = _audio_size_key(
+            {
+                "format_id": "139",
+                "filesize": 0,
+                "abr": 32,
+                "asr": 0,
+            },
+            media_duration=10,
+        )
+        self.assertEqual(key, (40_000.0, 32.0, float("inf"), "139"))
+
+        fallback = _audio_size_key(
+            {"format_id": "140", "filesize": 0, "abr": 0, "tbr": 48},
+            media_duration=10,
+        )
+        self.assertEqual(fallback, (60_000.0, 48.0, float("inf"), "140"))
 
 
 if __name__ == "__main__":

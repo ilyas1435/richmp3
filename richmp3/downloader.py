@@ -15,6 +15,12 @@ from .utils import Cancelled, Log, parse_rate
 
 ProgressCallback = Callable[[float, int, int | None, float | None, float | None], None]
 
+# Active live streams are endless by nature.  yt-dlp hands them to FFmpeg,
+# which keeps recording until it is told to stop, so a successful "download"
+# never reaches the converter.  Capture a finite window instead.
+LIVE_MAX_SECONDS = 2 * 60 * 60
+
+
 class DownloadError(RuntimeError):
     pass
 
@@ -276,6 +282,7 @@ class Downloader:
                 "overwrites": True,
                 "continuedl": True,
                 "progress_hooks": [hook],
+                "download_ranges": _download_ranges(self.log),
                 "ignoreerrors": False,
             }
         )
@@ -454,18 +461,50 @@ def _language_matches(value: object, requested: str) -> bool:
     return actual == requested or actual.startswith(f"{requested}-")
 
 
+def _download_ranges(log: Log, max_seconds: int = LIVE_MAX_SECONDS):
+    """Return a yt-dlp range callback that bounds active live streams.
+
+    VOD and finished livestreams (``post_live``) keep the full recording.
+    An active live stream is recorded from the current edge for a finite
+    window, which lets FFmpeg finish and the normal conversion stage run.
+    """
+
+    def select(info: dict, _ydl=None) -> list[dict]:
+        if not (
+            info.get("is_live")
+            or str(info.get("live_status") or "").casefold() == "is_live"
+        ):
+            return [{}]
+        limit = max(60, int(max_seconds))
+        log.info(
+            "Live stream detected; recording up to "
+            f"{limit // 60} minutes before conversion"
+        )
+        return [{"start_time": 0, "end_time": limit}]
+
+    return select
+
+
 def _audio_size_key(
     fmt: dict, media_duration: float | None = None
-) -> tuple[float, float, str]:
-    """Prefer the smallest known/estimated file, then the lowest bitrate."""
-    bitrate = _as_float(fmt.get("abr") or fmt.get("tbr"))
-    size = _as_float(fmt.get("filesize") or fmt.get("filesize_approx"))
+) -> tuple[float, float, float, str]:
+    """Prefer the smallest known/estimated file, then the lowest bitrate.
+
+    Zero/negative metadata values are treated as unknown; otherwise a bogus
+    ``filesize: 0`` format would win and produce an empty download.
+    """
+    bitrate = _positive_float(fmt.get("abr")) or _positive_float(fmt.get("tbr"))
+    size = _positive_float(fmt.get("filesize")) or _positive_float(
+        fmt.get("filesize_approx")
+    )
     duration = _as_float(fmt.get("duration")) or media_duration
     if size is None and bitrate is not None and duration is not None:
         size = bitrate * 1000 * duration / 8
+    asr = _positive_float(fmt.get("asr"))
     return (
         size if size is not None else math.inf,
         bitrate if bitrate is not None else math.inf,
+        asr if asr is not None else math.inf,
         str(fmt.get("format_id") or ""),
     )
 
@@ -514,3 +553,8 @@ def _as_float(value) -> float | None:
         return float(value) if value is not None else None
     except (TypeError, ValueError):
         return None
+
+
+def _positive_float(value) -> float | None:
+    number = _as_float(value)
+    return number if number is not None and number > 0 else None

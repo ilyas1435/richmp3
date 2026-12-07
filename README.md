@@ -11,7 +11,7 @@ Rich dashboard shows per-track and overall progress.
 
 ```
 RichMP3   قائمة القرآن الكريم   12 tracks · 7 done
-MP3 · VBR Q7 · 11025 Hz · mono · 8↓ 8⚙
+MP3 · VBR Q7 (24 kbps target) · 22050 Hz · mono · 8↓ 8⚙
 
 Overall █████████████░░░░░░░░░░░   58.2%   7/12
  001  Title A    Downloading   ████░░░░░░░░   41%  1.2 MB/3.0 MB 180 KB/s
@@ -26,13 +26,17 @@ Overall █████████████░░░░░░░░░░░
 - **Bandwidth-first download** — chooses the smallest known or estimated
   audio-only file for the selected language, then converts it. When the source
   omits file-size metadata, it estimates from duration and bitrate, then uses
-  bitrate as the fallback.
+  bitrate as the fallback. Finished live streams are treated as normal videos;
+  an active live stream is captured for up to two hours from the current edge,
+  then converted instead of hanging forever at 100%.
 - **Original language by default** — explicitly marked original tracks are
   preferred. If a source exposes several languages but does not identify the
   original, RichMP3 stops and explains how to choose instead of silently
   downloading a dub.
 - **Configurable encoding** — 8–128 kbps, 8000–44100 Hz, always mono.
-  Default: MP3 VBR Q7, 11025 Hz; ABR and CBR are also available.
+  Default: MP3 VBR Q7, 22050 Hz; ABR and CBR are also available. The active
+  encoding is shown before each download (for example,
+  `VBR Q7 (24 kbps target) · 22050 Hz · mono`).
 - **Voice-clarity filter** — at ≤16 kHz, `highpass=f=100,lowpass=f=5000` strips
   rumble and hiss for clearer speech and slightly smaller files. Disable with
   `--no-voice-filter`.
@@ -52,6 +56,8 @@ Overall █████████████░░░░░░░░░░░
   (`--keep-folder` opts out).
 - **Crash-resistant** — per-track retries with backoff, failure isolation,
   atomic conversion/zip writes, and a cancellation path that terminates FFmpeg.
+- **Short Termux command** — `richmp3 change` creates a safe alias such as
+  `yt` in `$PREFIX/bin`, so the next download is just `yt URL`.
 - **Two interfaces** — live Rich dashboard on a TTY, plain line output for pipes
   and `--no-ui`.
 - **Savings report** — the end-of-run panel shows original vs. final size,
@@ -76,6 +82,12 @@ The installer creates a virtual environment, installs dependencies, adds the
 creating a backup, and safely updates an existing clean checkout. If you
 already have an older installation, run this command once to refresh the
 installer and dependencies. After that, `richmp3 update` is enough.
+
+To make the command shorter, run `richmp3 change` (or `richmp3 change yt`) and
+enter a name such as `yt`. RichMP3 creates a safe symlink in Termux's
+`$PREFIX/bin`, so you can then run `yt URL`. It refuses names that would
+shadow commands such as `python`, `ffmpeg` or `pkg`, and it will not overwrite
+an unrelated regular file.
 
 Downloads go to `richdownload` inside the project checkout by default. Use
 `-o` (or `output` in the config) to save somewhere else. If you choose the
@@ -119,7 +131,7 @@ richmp3 doctor
 richmp3 version
 richmp3 help
 
-# Default: MP3 VBR Q7, 11025 Hz, mono, ZIP off
+# Default: MP3 VBR Q7 (24 kbps target), 22050 Hz, mono, ZIP off
 richmp3 "https://www.youtube.com/playlist?list=..."
 
 # Several URLs in one run
@@ -157,12 +169,13 @@ if you want to save in the shared Android `Download` folder.
 
 In the interactive menu, **Download** asks for a URL and uses saved settings;
 **Change and save settings** edits future defaults. The menu also opens the
-downloads folder, checks the system, and updates the checkout. Run
+downloads folder, checks the system, updates the checkout, and can create a
+short Termux command. Run
 `richmp3 wizard` when you want to choose settings for one download.
 
 The wizard offers MP3 VBR, ABR and CBR modes, speech-quality presets, phone
 workload presets, a downloads folder, audio language, and an optional ZIP.
-Its default lecture profile is VBR Q7 at 11025 Hz. The maximum-speed preset
+Its default lecture profile is VBR Q7 at 22050 Hz. The maximum-speed preset
 uses up to 8 download workers and 8 encoders; it can use more battery and warm
 the phone. Choose balanced or battery saver to reduce load. MP3 is chosen
 instead of Opus for broad compatibility with older players. Wizard choices
@@ -208,8 +221,8 @@ Exit codes: `0` success, `1` one or more failures, `2` setup error
 | --- | --- | --- |
 | MP3 mode | VBR | `vbr` (default), `abr`, or `cbr` |
 | VBR quality | `7` | LAME scale 0–9; lower is clearer and creates larger files |
-| bitrate | `24` kbps | used for ABR/CBR and Opus; ignored for MP3 VBR |
-| sample rate | `11025` Hz | `11000` is not a legal MP3 rate, so input snaps to the closest legal rate; Opus defaults to 12000 Hz |
+| bitrate | `24` kbps | exact target for ABR/CBR and Opus; shown as a target for MP3 VBR, which follows `vbr_quality` |
+| sample rate | `22050` Hz | `22000` snaps to the closest legal MP3 rate; Opus defaults to 12000 Hz |
 | channels | mono | always `-ac 1` |
 | MP3 encoder speed | fastest | LAME `-compression_level 9` |
 | voice filter | on at ≤16 kHz | `highpass=100, lowpass=5000`; off with `--no-voice-filter` |
@@ -227,9 +240,12 @@ target an average bitrate, or `--mode cbr` for a fixed bitrate. For VBR, set
 `--vbr-quality 0-9`; lower values improve clarity and increase file size.
 ABR and CBR use `--bitrate`.
 
-**Why 11025 Hz?** MP3 only supports the MPEG-2.5/2/1 rates
+**Why 22050 Hz?** MP3 only supports the MPEG-2.5/2/1 rates
 (8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000). RichMP3 snaps
 requests to the nearest legal rate and warns instead of letting FFmpeg fail.
+22050 Hz keeps speech clear without the bandwidth and file-size cost of a
+full 44.1 kHz encode; use `--sample-rate 16000` for smaller files or
+`--sample-rate 44100` for music.
 For Opus the legal rates are 8, 12, 16, 24 and 48 kHz. Opus always decodes at
 48 kHz internally, so `ffprobe` reports 48 kHz even when a lower rate is fed to
 the encoder; the requested rate still controls the encoded bandwidth.
@@ -277,7 +293,7 @@ Command-line flags override the file. Use `--config PATH` for an explicit file.
 # output = "/storage/emulated/0/Download/richmp3/richdownload"
 bitrate = 24
 vbr_quality = 7
-sample_rate = 11025
+sample_rate = 22050
 format = "mp3"        # mp3 | opus
 audio_language = "original" # original, or a code such as en or ar
 mode = "vbr"          # vbr | abr | cbr
